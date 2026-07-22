@@ -13,6 +13,7 @@ import faulthandler
 import inspect
 import json
 import logging
+import math
 import os
 import html as _html
 import re
@@ -6841,6 +6842,8 @@ class TelegramAdapter(BasePlatformAdapter):
                 document_threshold_mb = float(
                     self.config.extra.get("video_document_threshold_mb", 15)
                 )
+                if not math.isfinite(document_threshold_mb) or document_threshold_mb < 0:
+                    raise ValueError("video document threshold must be finite and non-negative")
             except (TypeError, ValueError):
                 document_threshold_mb = 15.0
             if (
