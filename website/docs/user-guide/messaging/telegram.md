@@ -396,6 +396,20 @@ Without ffmpeg, Edge TTS audio is sent as a regular audio file (still playable, 
 
 Configure the TTS provider in your `config.yaml` under the `tts.provider` key.
 
+### Outgoing video delivery
+
+Hermes sends smaller MP4 files as native, inline-playable Telegram videos. Files larger than **15 MiB** are sent directly as downloadable documents to avoid Telegram's slower video-processing path. If a native video upload fails or times out, Hermes automatically retries the same file as a document. The default Telegram HTTP write timeout is 120 seconds.
+
+You can tune or disable the size threshold in `config.yaml`:
+
+```yaml
+gateway:
+  platforms:
+    telegram:
+      extra:
+        video_document_threshold_mb: 15  # Set to 0 to disable size-based routing
+```
+
 ## Large Files (>20MB) via Local Bot API Server
 
 Telegram's **public** Bot API caps `getFile` downloads at **20 MB**, so any voice note, audio file, video, or document larger than that is silently rejected by Hermes with a "too large" reply. The documented way around this is to run a **local** [telegram-bot-api](https://github.com/tdlib/telegram-bot-api) daemon — the same server software Telegram uses, but running on your network. A local server raises the file ceiling to **2 GB** and Hermes auto-lifts its own internal cap when it sees a custom `base_url` configured.

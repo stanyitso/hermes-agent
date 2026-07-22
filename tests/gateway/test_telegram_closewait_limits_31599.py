@@ -86,9 +86,7 @@ def _drive_connect(monkeypatch, *, proxy_url):
         return []
 
     monkeypatch.setattr(tg_adapter, "discover_fallback_ips", _no_fallback)
-    monkeypatch.setattr(
-        tg_adapter, "resolve_proxy_url", lambda *a, **k: proxy_url
-    )
+    monkeypatch.setattr(tg_adapter, "resolve_proxy_url", lambda *a, **k: proxy_url)
     # Replace the real HTTPXRequest with our recorder.
     monkeypatch.setattr(tg_adapter, "HTTPXRequest", _RecordingHTTPXRequest)
 
@@ -165,6 +163,22 @@ def test_plain_branch_general_pool_has_tight_keepalive(monkeypatch):
     instances = _drive_connect(monkeypatch, proxy_url=None)
     assert len(instances) >= 2
     _assert_keepalive_tight(instances)
+
+
+def test_default_write_timeout_allows_large_media_uploads(monkeypatch):
+    """Telegram uploads get enough time by default while retaining env overrides."""
+    monkeypatch.delenv("HERMES_TELEGRAM_HTTP_WRITE_TIMEOUT", raising=False)
+    instances = _drive_connect(monkeypatch, proxy_url=None)
+    assert instances
+    assert all(inst.kwargs.get("write_timeout") == 120.0 for inst in instances)
+
+
+def test_write_timeout_env_override_is_preserved(monkeypatch):
+    """Operators can still tune the upload timeout for their network."""
+    monkeypatch.setenv("HERMES_TELEGRAM_HTTP_WRITE_TIMEOUT", "45")
+    instances = _drive_connect(monkeypatch, proxy_url=None)
+    assert instances
+    assert all(inst.kwargs.get("write_timeout") == 45.0 for inst in instances)
 
 
 def test_limits_keepalive_below_ptb_default_is_the_contract():

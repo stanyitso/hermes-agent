@@ -3487,7 +3487,7 @@ class TelegramAdapter(BasePlatformAdapter):
                 "pool_timeout": _env_float("HERMES_TELEGRAM_HTTP_POOL_TIMEOUT", 8.0),
                 "connect_timeout": _env_float("HERMES_TELEGRAM_HTTP_CONNECT_TIMEOUT", 10.0),
                 "read_timeout": _env_float("HERMES_TELEGRAM_HTTP_READ_TIMEOUT", 20.0),
-                "write_timeout": _env_float("HERMES_TELEGRAM_HTTP_WRITE_TIMEOUT", 20.0),
+                "write_timeout": _env_float("HERMES_TELEGRAM_HTTP_WRITE_TIMEOUT", 120.0),
             }
 
             # CLOSE_WAIT fd leak (#31599, same class as #18451): PTB's
@@ -6801,6 +6801,7 @@ class TelegramAdapter(BasePlatformAdapter):
                         "chat_id": normalize_telegram_chat_id(chat_id),
                         "document": f,
                         "filename": display_name,
+                        "disable_content_type_detection": True,
                         "caption": caption[:1024] if caption else None,
                         "reply_to_message_id": reply_to_id,
                         **thread_kwargs,
@@ -6836,6 +6837,31 @@ class TelegramAdapter(BasePlatformAdapter):
             if not os.path.exists(video_path):
                 return SendResult(success=False, error=self._missing_media_path_error("Video", video_path))
 
+            try:
+                document_threshold_mb = float(
+                    self.config.extra.get("video_document_threshold_mb", 15)
+                )
+            except (TypeError, ValueError):
+                document_threshold_mb = 15.0
+            if (
+                document_threshold_mb > 0
+                and os.path.getsize(video_path) > document_threshold_mb * 1024 * 1024
+            ):
+                logger.info(
+                    "[%s] Video exceeds %.1f MiB; sending directly as document: %s",
+                    self.name,
+                    document_threshold_mb,
+                    video_path,
+                )
+                return await self.send_document(
+                    chat_id=chat_id,
+                    file_path=video_path,
+                    caption=caption,
+                    file_name=os.path.basename(video_path),
+                    reply_to=reply_to,
+                    metadata=metadata,
+                )
+
             _thread = self._metadata_thread_id(metadata)
             reply_to_id = self._reply_to_message_id_for_send(reply_to, metadata, reply_to_mode=self._reply_to_mode)
             thread_kwargs = self._thread_kwargs_for_send(
@@ -6864,10 +6890,17 @@ class TelegramAdapter(BasePlatformAdapter):
             return SendResult(success=True, message_id=str(msg.message_id))
         except Exception as e:
             logger.warning(
-                "[%s] Failed to send video: %s",
+                "[%s] Failed to send video, trying document fallback: %s",
                 self.name, _redact_telegram_error_text(e),
             )
-            return await super().send_video(chat_id, video_path, caption, reply_to, metadata=metadata)
+            return await self.send_document(
+                chat_id=chat_id,
+                file_path=video_path,
+                caption=caption,
+                file_name=os.path.basename(video_path),
+                reply_to=reply_to,
+                metadata=metadata,
+            )
 
     async def send_image(
         self,
